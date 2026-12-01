@@ -6,28 +6,17 @@ on:
 
 jobs:
   run-knip:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v5
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-
-      - name: Install toolchain
-        run: bun install
-
-      - name: Store PR number
-        run: echo ${{ github.event.number }} > pr-number.txt
-
-      - name: Run Knip
-        run: bun run knip || bun run knip --reporter json > knip-results.json
-
-      - name: Upload knip result
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: knip-results
-          path: |
-            knip-results.json
-            pr-number.txt
+    # The job name stays "Knip" so knip-reporter.yml keeps listening to this run
+    # and finds the artifact it expects.
+    uses: ./.github/workflows/knip-reusable.yml
+    permissions:
+      contents: read
+      actions: write
+    with:
+      package-manager: bun
+      node-version: "24"
+      knip-command: knip
+      knip-json-command: knip-ci
+      # This repository installs without a frozen lockfile, as it did before.
+      frozen-lockfile: false
+      artifact-name: knip-results

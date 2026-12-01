@@ -1,0 +1,153 @@
+name: Knip (reusable)
+
+# Reusable Knip workflow.
+#
+# Consumers:
+#   jobs:
+#     knip:
+#       uses: ubiquity-os/plugin-template/.github/workflows/knip-reusable.yml@development
+#       with:
+#         package-manager: bun
+#
+# Keep the caller workflow name "Knip": knip-reporter.yml listens for
+# `workflow_run: workflows: ["Knip"]` and the artifact must live in that run.
+
+on:
+  workflow_call:
+    inputs:
+      package-manager:
+        description: "Package manager used to install and run scripts: bun or yarn."
+        type: string
+        default: bun
+      node-version:
+        description: "Node version. Only used when package-manager is not bun."
+        type: string
+        default: "24"
+      working-directory:
+        description: "Directory that contains package.json."
+        type: string
+        default: "."
+      knip-command:
+        description: "Script name that runs Knip in check mode."
+        type: string
+        default: "knip"
+      knip-json-command:
+        description: "Script name that runs Knip and writes JSON to stdout."
+        type: string
+        default: "knip-ci"
+      frozen-lockfile:
+        description: "Install with a frozen lockfile. Disable only when the lockfile is expected to drift."
+        type: boolean
+        default: true
+      checkout-ref:
+        description: "Ref to check out. Defaults to the commit that triggered the caller run."
+        type: string
+        default: ""
+      fetch-depth:
+        description: "Checkout fetch depth."
+        type: number
+        default: 0
+      pr-number:
+        description: "Pull request number for workflow_dispatch runs. Ignored when the caller has a pull_request event."
+        type: string
+        default: ""
+      upload-results:
+        description: "Upload knip-results.json and pr-number.txt when Knip fails."
+        type: boolean
+        default: true
+      artifact-name:
+        description: "Artifact name read by knip-reporter."
+        type: string
+        default: knip-results
+    outputs:
+      pr-number:
+        description: "Resolved pull request number, empty when unknown."
+        value: ${{ jobs.knip.outputs.pr-number }}
+
+permissions:
+  contents: read
+
+jobs:
+  knip:
+    name: Run Knip
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    outputs:
+      pr-number: ${{ steps.pr.outputs.number }}
+    env:
+      PM: ${{ inputs.package-manager }}
+      FROZEN: ${{ inputs.frozen-lockfile }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.checkout-ref || github.sha }}
+          fetch-depth: ${{ inputs.fetch-depth }}
+
+      - name: Setup Bun
+        if: inputs.package-manager == 'bun'
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Setup Node
+        if: inputs.package-manager != 'bun'
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ inputs.node-version }}
+
+      - name: Install toolchain
+        run: |
+          set -euo pipefail
+          if [ "$PM" = "bun" ]; then
+            if [ "$FROZEN" = "true" ]; then
+              bun install --frozen-lockfile
+            else
+              bun install
+            fi
+          else
+            yarn install --immutable
+          fi
+
+      - name: Resolve pull request number
+        id: pr
+        run: |
+          set -euo pipefail
+          number="${{ github.event.pull_request.number }}"
+          if [ -z "$number" ]; then
+            number="${{ inputs.pr-number }}"
+          fi
+          echo "number=${number}" >> "$GITHUB_OUTPUT"
+          printf '%s' "$number" > pr-number.txt
+
+      - name: Run Knip
+        run: |
+          set -euo pipefail
+          if [ "$PM" = "bun" ]; then
+            bun run ${{ inputs.knip-command }}
+          else
+            yarn run ${{ inputs.knip-command }}
+          fi
+
+      - name: Write Knip JSON report
+        if: failure()
+        run: |
+          set -euo pipefail
+          if [ "$PM" = "bun" ]; then
+            bun run ${{ inputs.knip-json-command }} > knip-results.json || true
+          else
+            yarn run ${{ inputs.knip-json-command }} > knip-results.json || true
+          fi
+
+      - name: Upload Knip report
+        if: failure() && inputs.upload-results
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.artifact-name }}
+          if-no-files-found: ignore
+          path: |
+            ${{ inputs.working-directory }}/knip-results.json
+            ${{ inputs.working-directory }}/pr-number.txt
