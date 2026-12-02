@@ -71,6 +71,50 @@ For testing purposes, the worker can be deployed through the Worker Deploy and W
 create a personal [Cloudflare Account](https://www.cloudflare.com/), and fill the `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` within your
 GitHub Action Secrets.
 
+### Reusable CI Workflows
+
+The `Knip` and `Run Jest testing suite` workflows are backed by reusable workflows
+(`.github/workflows/reusable-knip.yml` and `.github/workflows/reusable-jest-testing.yml`), so
+fixes to CI propagate automatically instead of requiring a sync across every repository that
+inherited from this template.
+
+Repositories that inherited from this template can call them directly:
+
+```yaml
+# .github/workflows/knip.yml
+name: Knip
+on:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  knip:
+    uses: ubiquity-os/plugin-template/.github/workflows/reusable-knip.yml@development
+    permissions:
+      contents: read
+      actions: read
+```
+
+```yaml
+# .github/workflows/jest-testing.yml
+name: Run Jest testing suite
+on:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  jest:
+    uses: ubiquity-os/plugin-template/.github/workflows/reusable-jest-testing.yml@development
+    permissions:
+      contents: read
+      actions: read
+```
+
+Inputs cover the only real per-repository differences today: `package-manager` (`bun` or
+`yarn`), `yarn-version` / `bun-version`, `install-command`, `test-command` / `knip-command`,
+and the artifact/report file names. Defaults match this template (`bun run knip`,
+`bun install --frozen-lockfile` + `bun run test`), so most repositories need no inputs at all.
+
 ### Action Plugins
 
 - Ensure the kernel is running and listening for events.

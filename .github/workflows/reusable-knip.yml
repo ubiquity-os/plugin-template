@@ -1,0 +1,71 @@
+name: Reusable Knip
+
+on:
+  workflow_call:
+    inputs:
+      package-manager:
+        description: "Package manager used to install dependencies and run knip (bun or yarn)."
+        required: false
+        type: string
+        default: bun
+      yarn-version:
+        description: "Yarn version to install when package-manager is yarn."
+        required: false
+        type: string
+        default: "1.22.22"
+      bun-version:
+        description: "Bun version to install when package-manager is bun."
+        required: false
+        type: string
+        default: latest
+      knip-command:
+        description: "Command that runs knip."
+        required: false
+        type: string
+        default: bun run knip
+      artifact-name:
+        description: "Name of the artifact uploaded with the knip JSON results."
+        required: false
+        type: string
+        default: knip-results
+
+jobs:
+  run-knip:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Bun
+        if: ${{ inputs.package-manager == 'bun' }}
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ inputs.bun-version }}
+
+      - name: Setup Node (for yarn)
+        if: ${{ inputs.package-manager == 'yarn' }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Yarn
+        if: ${{ inputs.package-manager == 'yarn' }}
+        run: npm install -g yarn@${{ inputs.yarn-version }}
+
+      - name: Install toolchain
+        run: ${{ inputs.package-manager == 'yarn' && 'yarn install --frozen-lockfile' || 'bun install' }}
+
+      - name: Store PR number
+        run: echo ${{ github.event.number || github.event.pull_request.number || '' }} > pr-number.txt
+
+      - name: Run Knip
+        run: ${{ inputs.knip-command }} || ${{ inputs.knip-command }} --reporter json > knip-results.json
+
+      - name: Upload knip result
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.artifact-name }}
+          path: |
+            knip-results.json
+            pr-number.txt

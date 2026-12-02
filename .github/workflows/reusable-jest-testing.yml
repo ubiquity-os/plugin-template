@@ -1,0 +1,77 @@
+name: Reusable Jest Testing
+
+on:
+  workflow_call:
+    inputs:
+      package-manager:
+        description: "Package manager used to install dependencies and run tests (bun or yarn)."
+        required: false
+        type: string
+        default: bun
+      yarn-version:
+        description: "Yarn version to install when package-manager is yarn."
+        required: false
+        type: string
+        default: "1.22.22"
+      bun-version:
+        description: "Bun version to install when package-manager is bun."
+        required: false
+        type: string
+        default: latest
+      test-command:
+        description: "Command that runs the Jest suite."
+        required: false
+        type: string
+        default: bun run test
+      install-command:
+        description: "Install command. Defaults to a frozen-lockfile install for the chosen package manager."
+        required: false
+        type: string
+        default: ""
+      report-file:
+        description: "Markdown report appended to the job summary after the run."
+        required: false
+        type: string
+        default: test-dashboard.md
+      test-env:
+        description: "NODE_ENV value for the test run."
+        required: false
+        type: string
+        default: test
+
+jobs:
+  testing:
+    permissions: write-all
+    runs-on: ubuntu-latest
+    env:
+      NODE_ENV: ${{ inputs.test-env }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Setup Bun
+        if: ${{ inputs.package-manager == 'bun' }}
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ inputs.bun-version }}
+
+      - name: Setup Node (for yarn)
+        if: ${{ inputs.package-manager == 'yarn' }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Yarn
+        if: ${{ inputs.package-manager == 'yarn' }}
+        run: npm install -g yarn@${{ inputs.yarn-version }}
+
+      - name: Install dependencies
+        run: ${{ inputs.install-command != '' && inputs.install-command || (inputs.package-manager == 'yarn' && 'yarn install --frozen-lockfile' || 'bun install --frozen-lockfile') }}
+
+      - name: Jest With Coverage
+        run: ${{ inputs.test-command }}
+
+      - name: Add Jest Report to Summary
+        if: always()
+        run: echo "$(cat ${{ inputs.report-file }})" >> $GITHUB_STEP_SUMMARY
